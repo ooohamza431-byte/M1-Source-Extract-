@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>M1 Web Asset Inspector</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg: #050505;
+            --surface: rgba(14,14,14,0.92);
+            --surface2: rgba(22,22,22,0.9);
+            --border: rgba(255,255,255,0.07);
+            --border-bright: rgba(255,255,255,0.18);
+            --text: #ececec;
+            --text-muted: #666;
+            --text-dim: #333;
+            --orb: 'Orbitron', sans-serif;
+            --raj: 'Rajdhani', sans-serif;
+            --mono: 'Space Mono', monospace;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { height: 100%; }
+
+        body {
+            padding: 40px 20px;
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: var(--raj);
+            font-size: 15px;
+            min-height: 100vh;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        /* ── BACKGROUND LAYERS ─────────────── */
+        #particle-canvas {
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 0; pointer-events: none;
+        }
+
+        .grid-bg {
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 1; pointer-events: none;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+            background-size: 55px 55px;
+            animation: gridMove 18s linear infinite;
+        }
+        @keyframes gridMove {
+            from { background-position: 0 0; }
+            to   { background-position: 55px 55px; }
+        }
+
+        .vignette {
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 2; pointer-events: none;
+            background: radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,0.8) 100%);
+        }
+
+        .scanline {
+            position: fixed; top: -5%; left: 0;
+            width: 100%; height: 2px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent);
+            z-index: 3; pointer-events: none;
+            animation: scanSweep 7s ease-in-out infinite;
+        }
+        @keyframes scanSweep {
+            0%   { top: -5%;  opacity: 0; }
+            8%   { opacity: 1; }
+            92%  { opacity: 1; }
+            100% { top: 106%; opacity: 0; }
+        }
+
+        /* ── CONTAINER ─────────────────────── */
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            background: var(--surface);
+            padding: 42px;
+            border-radius: 22px;
+            border: 1px solid var(--border-bright);
+            position: relative;
+            z-index: 10;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            box-shadow:
+                0 0 0 1px rgba(255,255,255,0.04),
+                0 40px 100px rgba(0,0,0,0.75),
+                inset 0 1px 0 rgba(255,255,255,0.07);
+            animation: fadeUp 0.7s cubic-bezier(0.22,1,0.36,1) both;
+        }
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(28px) scale(0.98); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        /* inner glow rim */
+        .container::before {
+            content: '';
+            position: absolute; inset: -1px;
+            border-radius: 22px;
+            background: linear-gradient(135deg, rgba(255,255,255,0.06) 0%, transparent 45%, rgba(255,255,255,0.02) 100%);
+            pointer-events: none;
+            z-index: 0;
+        }
+        .container > * { position: relative; z-index: 1; }
+
+        /* ── TITLE ─────────────────────────── */
+        h2 {
+            font-family: var(--orb);
+            font-weight: 900;
+            font-size: 2rem;
+            color: #fff;
+            text-transform: uppercase;
+            letter-spacing: 5px;
+            margin-bottom: 0.15em;
+            animation: glitch 9s infinite;
+        }
+        @keyframes glitch {
+            0%,91%,100% { text-shadow: none; filter: none; }
+            92% { text-shadow: -3px 0 rgba(255,255,255,0.45); filter: blur(0.3px); }
+            93% { text-shadow: 3px 0 rgba(255,255,255,0.3); }
+            94% { text-shadow: none; }
+        }
+
+        .title-sub {
+            font-family: var(--mono);
+            font-size: 0.6rem;
+            color: var(--text-muted);
+            letter-spacing: 8px;
+            text-transform: uppercase;
+            margin-bottom: 2rem;
+        }
+
+        .mono-label {
+            font-family: var(--mono);
+            font-size: 0.63rem;
+            letter-spacing: 3px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+
+        .sep {
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+            margin: 18px 0;
+        }
+
+        /* ── BUTTONS ───────────────────────── */
+        .glass-btn {
+            font-family: var(--orb) !important;
+            font-size: 0.62rem !important;
+            font-weight: 700 !important;
+            letter-spacing: 2px !important;
+            text-transform: uppercase !important;
+            border-radius: 50px !important;
+            padding: 11px 30px !important;
+            position: relative;
+            overflow: hidden;
+            transition: all 0.32s cubic-bezier(0.34,1.56,0.64,1) !important;
+            cursor: pointer;
+            border-style: solid !important;
+            border-width: 1px !important;
+        }
+        .glass-btn::after {
+            content: '';
+            position: absolute;
+            top: -50%; left: -80%;
+            width: 50%; height: 200%;
+            background: linear-gradient(105deg, transparent, rgba(255,255,255,0.14), transparent);
+            transform: skewX(-20deg);
+            transition: left 0.55s ease;
+        }
+        .glass-btn:hover::after { left: 160%; }
+        .glass-btn:hover  { transform: translateY(-3px) scale(1.04) !important; }
+        .glass-btn:active { transform: translateY(0) scale(0.97) !important; }
+
+        .glass-btn.btn-primary {
+            background: rgba(255,255,255,0.07) !important;
+            color: #fff !important;
+            border-color: rgba(255,255,255,0.35) !important;
+        }
+        .glass-btn.btn-primary:hover {
+            background: rgba(255,255,255,0.13) !important;
+            box-shadow: 0 0 35px rgba(255,255,255,0.1), 0 10px 28px rgba(0,0,0,0.45) !important;
+        }
+        .glass-btn.btn-success {
+            background: rgba(255,255,255,0.05) !important;
+            color: #ddd !important;
+            border-color: rgba(255,255,255,0.22) !important;
+        }
+        .glass-btn.btn-success:hover {
+            background: rgba(255,255,255,0.11) !important;
+            color: #fff !important;
+            box-shadow: 0 0 28px rgba(255,255,255,0.08), 0 10px 22px rgba(0,0,0,0.35) !important;
+        }
+        .glass-btn.btn-secondary {
+            background: rgba(255,255,255,0.03) !important;
+            color: var(--text-muted) !important;
+            border-color: rgba(255,255,255,0.1) !important;
+        }
+        .glass-btn.btn-secondary:hover {
+            background: rgba(255,255,255,0.08) !important;
+            color: #fff !important;
+            border-color: rgba(255,255,255,0.28) !important;
+        }
+        .glass-btn.btn-warning {
+            background: rgba(255,255,255,0.04) !important;
+            color: #aaa !important;
+            border-color: rgba(255,255,255,0.15) !important;
+        }
+        .glass-btn.btn-warning:hover {
+            background: rgba(255,255,255,0.1) !important;
+            color: #fff !important;
+        }
+        .glass-btn.btn-sm {
+            padding: 6px 20px !important;
+            font-size: 0.56rem !important;
+        }
+
+        /* ── INPUT ─────────────────────────── */
+        #url-input {
+            border-radius: 50px !important;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(255,255,255,0.18);
+            color: #fff;
+            font-family: var(--raj);
+            font-size: 0.95rem;
+            font-weight: 600;
+            padding: 13px 26px;
+            width: 100%;
+            margin-bottom: 12px;
+            transition: border-color 0.3s, box-shadow 0.3s, background 0.3s;
+            letter-spacing: 0.5px;
+        }
+        #url-input::placeholder { color: #2e2e2e; font-style: italic; }
+        #url-input:focus {
+            outline: none;
+            border-color: rgba(255,255,255,0.5);
+            box-shadow: 0 0 0 3px rgba(255,255,255,0.05), 0 0 28px rgba(255,255,255,0.06);
+            background: rgba(255,255,255,0.06);
+        }
+        #fetch-button { width: 100%; }
+
+        /* ── SPINNER ───────────────────────── */
+        #fetch-loading-overlay .spinner-border {
+            border-color: rgba(255,255,255,0.12);
+            border-top-color: #fff;
+            width: 1.4rem; height: 1.4rem;
+        }
+
+        /* ── ZIP AREA ──────────────────────── */
+        #zip-preview-area {
+            background: var(--surface2);
+            border: 1px solid var(--border-bright);
+            border-radius: 18px;
+            padding: 22px;
+            margin-top: 22px;
+            margin-bottom: 22px;
+            display: none;
+            animation: fadeUp 0.4s ease both;
+            backdrop-filter: blur(8px);
+        }
+        #zip-preview-area h4 {
+            font-family: var(--orb);
+            font-size: 0.72rem;
+            letter-spacing: 4px;
+            color: #fff;
+            text-transform: uppercase;
+        }
+        .file-list-box {
+            max-height: 148px;
+            overflow-y: auto;
+            background: rgba(0,0,0,0.45);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px;
+            font-family: var(--mono);
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            scrollbar-width: thin;
+            scrollbar-color: #2a2a2a transparent;
+        }
+        .file-entry {
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+            padding: 3px 0;
+            transition: color 0.2s;
+        }
+        .file-entry:hover { color: #bbb; }
+        .file-entry:last-child { border-bottom: none; }
+
+        .badge.bg-primary {
+            background: rgba(255,255,255,0.1) !important;
+            border: 1px solid rgba(255,255,255,0.25);
+            color: #fff;
+            font-family: var(--mono);
+            font-size: 0.62rem;
+            border-radius: 20px;
+            padding: 3px 10px;
+        }
+
+        /* ── SHOW MORE ─────────────────────── */
+        #show-more-container { text-align: center; margin: 22px 0; display: none; }
+
+        /* ── RESULT CARDS ──────────────────── */
+        #detailed-results { display: none; animation: slideDown 0.4s ease; }
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-10px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        .result-card {
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            margin-bottom: 10px;
+            overflow: hidden;
+            transition: border-color 0.25s, box-shadow 0.25s;
+        }
+        .result-card:hover {
+            border-color: rgba(255,255,255,0.16);
+            box-shadow: 0 6px 24px rgba(0,0,0,0.45);
+        }
+        .result-card summary {
+            background: var(--surface2);
+            padding: 14px 20px;
+            cursor: pointer;
+            font-family: var(--orb);
+            font-size: 0.62rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            list-style: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: #999;
+            transition: color 0.2s, background 0.2s;
+        }
+        .result-card summary::-webkit-details-marker { display: none; }
+        .result-card summary:hover { color: #fff; background: rgba(255,255,255,0.04); }
+        .result-card summary::after {
+            content: '›';
+            font-size: 1.3rem;
+            opacity: 0.4;
+            transition: transform 0.25s;
+            line-height: 1;
+            font-family: var(--raj);
+            font-weight: 300;
+        }
+        .result-card details[open] > summary::after { transform: rotate(90deg); }
+
+        .card-content {
+            padding: 18px 20px;
+            border-top: 1px solid var(--border);
+            background: rgba(0,0,0,0.38);
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: 175px 1fr;
+            gap: 8px;
+            font-size: 0.83rem;
+        }
+        .info-grid strong {
+            color: var(--text-muted);
+            font-family: var(--mono);
+            font-size: 0.68rem;
+        }
+        .info-grid code {
+            color: #ccc;
+            word-break: break-all;
+            background: rgba(255,255,255,0.05);
+            padding: 2px 8px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            font-family: var(--mono);
+            font-size: 0.72rem;
+        }
+
+        .asset-list { list-style: none; padding: 0; margin: 0; }
+        .asset-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 9px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+            transition: padding-left 0.2s;
+        }
+        .asset-item:hover { padding-left: 5px; }
+        .asset-item:last-child { border-bottom: none; }
+        .asset-url {
+            font-family: var(--mono);
+            font-size: 0.7rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 60%;
+            color: #555;
+        }
+
+        .btn-outline-primary, .btn-outline-secondary, .btn-outline-success {
+            font-family: var(--raj);
+            font-size: 0.72rem;
+            font-weight: 600;
+            border-radius: 20px !important;
+            padding: 3px 14px;
+            transition: all 0.2s;
+        }
+        .btn-outline-primary { color: #777; border-color: #282828; }
+        .btn-outline-primary:hover { background: #1c1c1c; color: #fff; border-color: #555; }
+        .btn-outline-secondary { color: #666; border-color: #202020; }
+        .btn-outline-secondary:hover { background: #181818; color: #fff; border-color: #444; }
+        .btn-outline-success { color: #666; border-color: #202020; }
+        .btn-outline-success:hover { background: #181818; color: #fff; border-color: #555; }
+
+        /* ── MODALS ────────────────────────── */
+        .modal {
+            display: none; position: fixed; z-index: 1000;
+            left: 0; top: 0; width: 100%; height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.9);
+            backdrop-filter: blur(12px);
+            padding: 12px;
+        }
+        .modal-content {
+            background: rgba(10,10,10,0.97);
+            margin: 4% auto;
+            padding: 16px;
+            border-radius: 16px;
+            width: calc(100% - 24px);
+            max-width: 360px;
+            border: 1px solid rgba(255,255,255,0.14);
+            animation: fadeUp 0.3s ease;
+            box-shadow: 0 30px 80px rgba(0,0,0,0.85);
+        }
+        #json-modal .modal-content {
+            max-width: 95vw;
+            width: calc(100% - 16px);
+        }
+        .modal-header {
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-bottom: 12px;
+        }
+        .modal-header h5 {
+            font-family: var(--orb);
+            font-size: 0.6rem;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            color: #888; margin: 0;
+            word-break: break-all;
+            padding-right: 10px;
+        }
+        .modal-body {
+            background: #050505;
+            padding: 14px;
+            border-radius: 10px;
+            margin-top: 12px;
+            overflow-x: auto;
+            border: 1px solid var(--border);
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+        .close-modal {
+            font-size: 24px; font-weight: 200;
+            cursor: pointer; border: none; background: none;
+            color: #444; line-height: 1; flex-shrink: 0;
+            transition: color 0.2s, transform 0.3s;
+        }
+        .close-modal:hover { color: #fff; transform: rotate(90deg); }
+
+        /* ── WHATSAPP POPUP ────────────────── */
+        #whatsapp-popup-content {
+            background: rgba(8,8,8,0.98);
+            border: 1px solid rgba(255,255,255,0.14);
+            border-radius: 20px;
+            padding: 26px 20px;
+            text-align: center;
+            width: calc(100% - 24px);
+            max-width: 260px;
+            margin: 10% auto;
+            animation: fadeUp 0.35s cubic-bezier(0.22,1,0.36,1);
+            backdrop-filter: blur(20px);
+            box-shadow: 0 30px 80px rgba(0,0,0,0.95);
+        }
+        #whatsapp-popup-content h3 {
+            font-family: var(--orb);
+            font-size: 0.85rem;
+            letter-spacing: 4px;
+            color: #fff; margin-bottom: 12px;
+            text-transform: uppercase;
+        }
+        #whatsapp-popup-content p {
+            color: var(--text-muted);
+            font-family: var(--raj);
+            font-size: 0.9rem;
+        }
+        .popup-btn {
+            font-family: var(--orb) !important;
+            font-size: 0.58rem !important;
+            letter-spacing: 2px !important;
+            font-weight: 700 !important;
+            text-transform: uppercase;
+            padding: 11px 28px;
+            border-radius: 50px;
+            margin: 5px;
+            transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
+        }
+        .join-btn { background: #fff; color: #000; border: 1px solid #fff; }
+        .join-btn:hover { background: transparent; color: #fff; transform: translateY(-3px); }
+        .close-btn { background: transparent; color: #555; border: 1px solid #2a2a2a; }
+        .close-btn:hover { background: #161616; color: #fff; transform: translateY(-3px); }
+
+        /* ── MISC ──────────────────────────── */
+        .alert-danger {
+            background: rgba(255,50,50,0.05);
+            border: 1px solid rgba(255,70,70,0.22);
+            color: #ff8888;
+            border-radius: 14px;
+            font-family: var(--mono);
+            font-size: 0.76rem;
+        }
+        pre[class*="language-"] {
+            background: #040404 !important;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+        }
+
+        /* ── FULLY RESPONSIVE SYSTEM ───────── */
+
+        /* Tablet: 601px – 900px */
+        @media (max-width: 900px) {
+            .container { padding: 30px 24px; }
+            h2 { font-size: 1.6rem; letter-spacing: 4px; }
+            .modal-content { max-width: 92vw; }
+        }
+
+        /* Mobile L: 431px – 600px */
+        @media (max-width: 600px) {
+            body { padding: 12px 8px; }
+            .container {
+                padding: 20px 14px;
+                border-radius: 14px;
+                width: 100%;
+            }
+            h2 { font-size: 1.1rem; letter-spacing: 2px; }
+            .title-sub { font-size: 0.48rem; letter-spacing: 4px; }
+
+            /* Buttons full width on mobile */
+            .glass-btn {
+                padding: 10px 16px !important;
+                font-size: 0.55rem !important;
+                letter-spacing: 1px !important;
+            }
+            .glass-btn.btn-sm { padding: 5px 10px !important; font-size: 0.48rem !important; }
+            #fetch-button { font-size: 0.6rem !important; }
+
+            /* Input */
+            #url-input { font-size: 0.85rem; padding: 11px 18px; }
+
+            /* ZIP area */
+            #zip-preview-area { border-radius: 12px; padding: 14px; }
+            .file-list-box { font-size: 0.65rem; border-radius: 10px; }
+
+            /* Cards */
+            .result-card { border-radius: 10px; }
+            .result-card summary { font-size: 0.5rem; padding: 11px 12px; letter-spacing: 1px; }
+            .card-content { padding: 12px; }
+            .info-grid { grid-template-columns: 100px 1fr; gap: 6px; font-size: 0.72rem; }
+            .info-grid strong { font-size: 0.6rem; }
+            .info-grid code { font-size: 0.62rem; padding: 1px 6px; }
+
+            /* Asset list */
+            .asset-url { font-size: 0.6rem; max-width: 50%; }
+            .btn-outline-primary, .btn-outline-secondary, .btn-outline-success {
+                font-size: 0.6rem; padding: 2px 8px;
+            }
+
+            /* Modals */
+            .modal { padding: 8px; }
+            .modal-content {
+                width: 100%;
+                max-width: 100%;
+                margin: 8px auto;
+                padding: 14px 12px;
+                border-radius: 14px;
+            }
+            .modal-header h5 { font-size: 0.52rem; letter-spacing: 1px; }
+            .modal-body { padding: 10px; max-height: 58vh; border-radius: 8px; }
+
+            /* WhatsApp popup */
+            #whatsapp-popup-content {
+                width: calc(100% - 24px);
+                max-width: 100%;
+                padding: 22px 16px;
+                margin: 25% auto;
+                border-radius: 16px;
+            }
+            #whatsapp-popup-content h3 { font-size: 0.68rem; letter-spacing: 2px; }
+            #whatsapp-popup-content p { font-size: 0.8rem; }
+            .popup-btn { padding: 9px 16px; font-size: 0.5rem !important; }
+
+            /* Flex stacking */
+            .d-flex.gap-2 { flex-direction: column; gap: 8px !important; }
+            .d-flex.gap-2 .flex-grow-1 { width: 100%; }
+        }
+
+        /* Mobile S: up to 380px */
+        @media (max-width: 380px) {
+            body { padding: 8px 6px; }
+            .container { padding: 16px 10px; border-radius: 12px; }
+            h2 { font-size: 0.95rem; letter-spacing: 1px; }
+            .title-sub { font-size: 0.42rem; letter-spacing: 3px; }
+            .glass-btn { padding: 9px 12px !important; font-size: 0.5rem !important; }
+            .info-grid { grid-template-columns: 85px 1fr; font-size: 0.68rem; }
+            .modal-content { padding: 12px 10px; }
+            #whatsapp-popup-content { padding: 18px 12px; }
+        }
+
+        /* ── LIGHT MODE ────────────────────── */
+        body.light-mode {
+            background-color: #f0f0f0;
+            color: #111;
+        }
+        body.light-mode .grid-bg {
+            background-image:
+                linear-gradient(rgba(0,0,0,0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,0,0,0.06) 1px, transparent 1px);
+        }
+        body.light-mode .vignette {
+            background: radial-gradient(ellipse at center, transparent 35%, rgba(200,200,200,0.5) 100%);
+        }
+        body.light-mode .scanline {
+            background: linear-gradient(90deg, transparent, rgba(0,0,0,0.05), transparent);
+        }
+        body.light-mode .container {
+            background: rgba(255,255,255,0.88);
+            border-color: rgba(0,0,0,0.15);
+            box-shadow: 0 0 0 1px rgba(0,0,0,0.04), 0 30px 80px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.9);
+        }
+        body.light-mode h2 { color: #111; }
+        body.light-mode .title-sub { color: #888; }
+        body.light-mode .sep { background: linear-gradient(90deg, transparent, rgba(0,0,0,0.12), transparent); }
+        body.light-mode .mono-label { color: #888; }
+        body.light-mode #url-input {
+            background: rgba(0,0,0,0.04);
+            border-color: rgba(0,0,0,0.2);
+            color: #111;
+        }
+        body.light-mode #url-input::placeholder { color: #aaa; }
+        body.light-mode #url-input:focus {
+            border-color: rgba(0,0,0,0.5);
+            box-shadow: 0 0 0 3px rgba(0,0,0,0.06);
+            background: rgba(0,0,0,0.06);
+        }
+        body.light-mode .glass-btn.btn-primary {
+            background: rgba(0,0,0,0.07) !important;
+            color: #111 !important;
+            border-color: rgba(0,0,0,0.3) !important;
+        }
+        body.light-mode .glass-btn.btn-primary:hover { background: rgba(0,0,0,0.13) !important; }
+        body.light-mode .glass-btn.btn-success {
+            background: rgba(0,0,0,0.05) !important;
+            color: #222 !important;
+            border-color: rgba(0,0,0,0.2) !important;
+        }
+        body.light-mode .glass-btn.btn-success:hover { background: rgba(0,0,0,0.11) !important; }
+        body.light-mode .glass-btn.btn-secondary {
+            background: rgba(0,0,0,0.03) !important;
+            color: #666 !important;
+            border-color: rgba(0,0,0,0.1) !important;
+        }
+        body.light-mode .glass-btn.btn-secondary:hover { color: #111 !important; background: rgba(0,0,0,0.08) !important; }
+        body.light-mode .glass-btn.btn-warning {
+            background: rgba(0,0,0,0.04) !important;
+            color: #555 !important;
+            border-color: rgba(0,0,0,0.15) !important;
+        }
+        body.light-mode .glass-btn.btn-warning:hover { background: rgba(0,0,0,0.09) !important; color: #111 !important; }
+        body.light-mode #zip-preview-area {
+            background: rgba(240,240,240,0.9);
+            border-color: rgba(0,0,0,0.15);
+        }
+        body.light-mode .file-list-box {
+            background: rgba(0,0,0,0.04);
+            border-color: rgba(0,0,0,0.1);
+            color: #666;
+        }
+        body.light-mode .file-entry { border-color: rgba(0,0,0,0.06); }
+        body.light-mode .file-entry:hover { color: #111; }
+        body.light-mode .badge.bg-primary {
+            background: rgba(0,0,0,0.08) !important;
+            border-color: rgba(0,0,0,0.2);
+            color: #111;
+        }
+        body.light-mode .result-card { border-color: rgba(0,0,0,0.1); }
+        body.light-mode .result-card:hover { border-color: rgba(0,0,0,0.2); box-shadow: 0 4px 16px rgba(0,0,0,0.1); }
+        body.light-mode .result-card summary { background: rgba(230,230,230,0.8); color: #555; }
+        body.light-mode .result-card summary:hover { background: rgba(220,220,220,0.9); color: #111; }
+        body.light-mode .card-content { background: rgba(245,245,245,0.7); border-color: rgba(0,0,0,0.07); }
+        body.light-mode .info-grid strong { color: #888; }
+        body.light-mode .info-grid code { color: #222; background: rgba(0,0,0,0.05); border-color: rgba(0,0,0,0.1); }
+        body.light-mode .asset-url { color: #888; }
+        body.light-mode .btn-outline-primary { color: #888; border-color: #ccc; }
+        body.light-mode .btn-outline-primary:hover { background: #e8e8e8; color: #111; border-color: #aaa; }
+        body.light-mode .btn-outline-secondary { color: #888; border-color: #ccc; }
+        body.light-mode .btn-outline-secondary:hover { background: #e8e8e8; color: #111; }
+        body.light-mode .btn-outline-success { color: #888; border-color: #ccc; }
+        body.light-mode .btn-outline-success:hover { background: #e8e8e8; color: #111; }
+        body.light-mode .modal { background-color: rgba(200,200,200,0.85); }
+        body.light-mode .modal-content {
+            background: rgba(248,248,248,0.98);
+            border-color: rgba(0,0,0,0.15);
+            box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+        }
+        body.light-mode .modal-header { border-color: rgba(0,0,0,0.1); }
+        body.light-mode .modal-header h5 { color: #666; }
+        body.light-mode .modal-body { background: #f0f0f0; border-color: rgba(0,0,0,0.08); }
+        body.light-mode .close-modal { color: #aaa; }
+        body.light-mode .close-modal:hover { color: #111; }
+        body.light-mode #whatsapp-popup-content {
+            background: rgba(248,248,248,0.99);
+            border-color: rgba(0,0,0,0.15);
+            box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+        }
+        body.light-mode #whatsapp-popup-content h3 { color: #111; }
+        body.light-mode #whatsapp-popup-content p { color: #777; }
+        body.light-mode .join-btn { background: #111; color: #fff; border-color: #111; }
+        body.light-mode .join-btn:hover { background: transparent; color: #111; }
+        body.light-mode .close-btn { color: #888; border-color: #ccc; }
+        body.light-mode .close-btn:hover { background: #e8e8e8; color: #111; }
+        body.light-mode pre[class*="language-"] { background: #e8e8e8 !important; border-color: rgba(0,0,0,0.1); }
+
+        /* ── THEME TOGGLE BUTTON ───────────── */
+        #theme-toggle {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            z-index: 999;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.2);
+            background: rgba(20,20,20,0.85);
+            color: #fff;
+            font-size: 1.1rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
+            box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+        }
+        #theme-toggle:hover {
+            transform: scale(1.12) rotate(15deg);
+            box-shadow: 0 6px 22px rgba(0,0,0,0.5);
+        }
+        body.light-mode #theme-toggle {
+            background: rgba(240,240,240,0.9);
+            border-color: rgba(0,0,0,0.15);
+            color: #111;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+        }
+        .svg-frame-container {
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+            opacity: 0.04; z-index: 4; pointer-events: none;
+        }
+        .svg-frame { position: relative; width: 300px; height: 300px; display: flex; justify-content: center; align-items: center; }
+        .svg-frame svg { position: absolute; width: 344px; height: 344px; fill: none; }
+        #out3 { animation: rotate16 3s ease-in-out infinite alternate; stroke: #fff; }
+        #out1 path { stroke: #fff; }
+        @keyframes rotate16 { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<!-- Theme Toggle -->
+<button id="theme-toggle" title="Toggle Dark/Light Mode">🌙</button>
+
+<!-- BG Layers -->
+<canvas id="particle-canvas"></canvas>
+<div class="grid-bg"></div>
+<div class="vignette"></div>
+<div class="scanline"></div>
+
+<!-- SVG Ambient -->
+<div class="svg-frame-container">
+    <div class="svg-frame">
+        <svg><g id="out1"><path stroke-width="1" stroke="#ffffff" d="M72 172C72 116.772 116.772 72 172 72C227.228 72 272 116.772 272 172C272 227.228 227.228 272 172 272C116.772 272 72 227.228 72 172ZM197.322 172C197.322 158.015 185.985 146.678 172 146.678C158.015 146.678 146.678 158.015 146.678 172C146.678 185.985 158.015 197.322 172 197.322C185.985 197.322 197.322 185.985 197.322 172Z"></path></g></svg>
+        <svg><path stroke="#aaa" d="M240.944 172C240.944 187.951 235.414 203.408 225.295 215.738C215.176 228.068 201.095 236.508 185.45 239.62C169.806 242.732 153.567 240.323 139.5 232.804C125.433 225.285 114.408 213.12 108.304 198.384C102.2 183.648 101.394 167.25 106.024 151.987C110.654 136.723 120.434 123.537 133.696 114.675C146.959 105.813 162.884 101.824 178.758 103.388C194.632 104.951 209.472 111.97 220.751 123.249" id="out3"></path></svg>
+    </div>
+</div>
+
+<!-- Main Content -->
+<div class="container">
+    <div class="text-center mb-4">
+        <h2>🌐 M1 Web Inspector</h2>
+        <div class="title-sub">Asset Extraction System &nbsp;·&nbsp; v2.0</div>
+        <div class="sep"></div>
+    </div>
+
+    <form id="fetch-form">
+        <input type="text" id="url-input" placeholder="↳  Enter target URL  (e.g. example.com)" required>
+        <button type="submit" id="fetch-button" class="btn btn-primary glass-btn mt-1">Hack All Data</button>
+    </form>
+
+    <div id="error-container" class="alert alert-danger mt-3" style="display:none;"></div>
+    <div id="fetch-loading-overlay" style="display:none; justify-content:center; align-items:center; height:100px; margin-top:20px;">
+        <div class="spinner-border" role="status"><span class="visually-hidden">Loading...</span></div>
+    </div>
+
+    <div id="zip-preview-area">
+        <h4 class="text-center mb-3">✓ &nbsp;Extraction Complete</h4>
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="mono-label">Found Assets &nbsp;<span id="file-count" class="badge bg-primary">0</span></span>
+            <span class="mono-label">Ready to Pack</span>
+        </div>
+        <p class="mono-label mb-1" style="margin-bottom:6px !important;">Files in ZIP:</p>
+        <div id="file-list-preview" class="file-list-box mb-3"></div>
+        <div class="d-flex gap-2">
+            <button id="download-zip" class="btn btn-success glass-btn flex-grow-1">Download ZIP 📦</button>
+            <button id="view-json" class="btn btn-secondary glass-btn">View JSON</button>
+        </div>
+    </div>
+
+    <div id="show-more-container">
+        <button id="show-more-btn" class="btn btn-warning glass-btn">Show Details ▼</button>
+    </div>
+    <div id="detailed-results"></div>
+</div>
+
+<!-- Modals -->
+<div id="asset-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h5 id="modal-title">Asset Preview</h5>
+            <button class="close-modal">&times;</button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+    </div>
+</div>
+
+<div id="json-modal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h5>Full JSON Data</h5>
+            <button class="close-modal" onclick="document.getElementById('json-modal').style.display='none'">&times;</button>
+        </div>
+        <div class="modal-body">
+            <pre><code class="language-json" id="json-output"></code></pre>
+        </div>
+    </div>
+</div>
+
+<div id="whatsapp-popup" class="modal">
+    <div id="whatsapp-popup-content">
+        <h3>Join Channel</h3>
+        <p>Stay updated with latest tools and tech hacks.</p>
+        <div class="d-flex justify-content-center mt-4">
+            <a href="https://whatsapp.com/channel/0029Vb6xMeJ7IUYbIB9W4U1d" target="_blank" class="btn popup-btn join-btn">Join Now</a>
+            <button class="btn popup-btn close-btn" onclick="document.getElementById('whatsapp-popup').style.display='none'">Close</button>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-core.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/autoloader/prism-autoloader.min.js"></script>
+
+<script>
+/* ═══════════ PARTICLES ═══════════ */
+(function () {
+    const canvas = document.getElementById('particle-canvas');
+    const ctx = canvas.getContext('2d');
+    let W, H, particles = [];
+    const COUNT = 65;
+
+    function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+
+    class Particle {
+        constructor() { this.reset(true); }
+        reset(init) {
+            this.x = Math.random() * (W || window.innerWidth);
+            this.y = init ? Math.random() * (H || window.innerHeight) : (H || window.innerHeight) + 10;
+            this.r = Math.random() * 1.4 + 0.3;
+            this.vy = -(Math.random() * 0.35 + 0.08);
+            this.vx = (Math.random() - 0.5) * 0.12;
+            this.opacity = 0;
+            this.maxOp = Math.random() * 0.32 + 0.06;
+            this.fadeSpd = Math.random() * 0.003 + 0.001;
+            this.fading = false;
+            this.phase = Math.random() * Math.PI * 2;
+            this.phaseSpd = Math.random() * 0.018 + 0.004;
+        }
+        update() {
+            this.x += this.vx; this.y += this.vy; this.phase += this.phaseSpd;
+            if (!this.fading && this.opacity < this.maxOp) this.opacity += this.fadeSpd;
+            if (this.y < H * 0.28 || this.fading) { this.fading = true; this.opacity -= this.fadeSpd * 1.6; }
+            if (this.opacity <= 0 || this.y < -10) this.reset(false);
+        }
+        draw() {
+            const pulse = Math.sin(this.phase) * 0.28 + 0.72;
+            ctx.save();
+            ctx.globalAlpha = this.opacity * pulse;
+            ctx.fillStyle = '#fff';
+            ctx.shadowColor = 'rgba(255,255,255,0.6)';
+            ctx.shadowBlur = 5;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    function init() {
+        resize();
+        particles = Array.from({ length: COUNT }, () => new Particle());
+    }
+
+    function loop() {
+        ctx.clearRect(0, 0, W, H);
+        // Connection lines
+        for (let i = 0; i < particles.length; i++) {
+            for (let j = i + 1; j < particles.length; j++) {
+                const dx = particles[i].x - particles[j].x;
+                const dy = particles[i].y - particles[j].y;
+                const d = Math.sqrt(dx * dx + dy * dy);
+                if (d < 110) {
+                    ctx.save();
+                    ctx.globalAlpha = (1 - d / 110) * 0.07;
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 0.4;
+                    ctx.beginPath();
+                    ctx.moveTo(particles[i].x, particles[i].y);
+                    ctx.lineTo(particles[j].x, particles[j].y);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+        }
+        particles.forEach(p => { p.update(); p.draw(); });
+        requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', resize);
+    init();
+    loop();
+})();
+
+/* ═══════════ APP LOGIC ═══════════ */
+const WORKER_URL = 'https://ooohamza431-html-scrape-45.deno.dev/';
+let currentData = null;
+
+const fetchForm           = document.getElementById('fetch-form');
+const resultsDiv          = document.getElementById('detailed-results');
+const zipPreviewArea      = document.getElementById('zip-preview-area');
+const showMoreContainer   = document.getElementById('show-more-container');
+const showMoreBtn         = document.getElementById('show-more-btn');
+const fileListPreview     = document.getElementById('file-list-preview');
+const fileCountBadge      = document.getElementById('file-count');
+const errorContainer      = document.getElementById('error-container');
+const fetchLoadingOverlay = document.getElementById('fetch-loading-overlay');
+const downloadZipBtn      = document.getElementById('download-zip');
+const viewJsonBtn         = document.getElementById('view-json');
+const jsonModal           = document.getElementById('json-modal');
+const jsonOutput          = document.getElementById('json-output');
+const assetModal          = document.getElementById('asset-modal');
+const modalTitle          = document.getElementById('modal-title');
+const modalBody           = document.getElementById('modal-body');
+const whatsappPopup       = document.getElementById('whatsapp-popup');
+
+fetchForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = document.getElementById('url-input').value.trim();
+    if (!url) return;
+    const btn = document.getElementById('fetch-button');
+    btn.disabled = true; btn.textContent = 'Scanning...';
+    fetchLoadingOverlay.style.display = 'flex';
+    errorContainer.style.display = 'none';
+    zipPreviewArea.style.display = 'none';
+    showMoreContainer.style.display = 'none';
+    resultsDiv.style.display = 'none';
+    resultsDiv.innerHTML = '';
+    currentData = null;
+    try {
+        const response = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
+        const data = await response.json();
+        if (!data.success) throw new Error(data.error || 'Failed to fetch');
+        currentData = data;
+        prepareZipPreview(data);
+        renderDetailedResults(data);
+        zipPreviewArea.style.display = 'block';
+        showMoreContainer.style.display = 'block';
+    } catch (err) {
+        errorContainer.innerHTML = `<strong>Error:</strong> ${err.message}`;
+        errorContainer.style.display = 'block';
+    } finally {
+        btn.disabled = false; btn.textContent = 'Hack All Data';
+        fetchLoadingOverlay.style.display = 'none';
+    }
+});
+
+function prepareZipPreview(data) {
+    const assets = data.assets || {};
+    let files = ['index.html'], totalCount = 1;
+    for (const [, list] of Object.entries(assets)) {
+        if (Array.isArray(list)) {
+            list.forEach(url => {
+                if (url.startsWith('http')) {
+                    let name = url.split('/').pop().split('?')[0];
+                    if (!name) name = `asset_${Math.random().toString(36).substring(7)}`;
+                    files.push(name); totalCount++;
+                }
+            });
+        }
+    }
+    fileCountBadge.textContent = totalCount;
+    fileListPreview.innerHTML = files.map(f => `<div class="file-entry">▸ ${escapeHtml(f)}</div>`).join('');
+}
+
+showMoreBtn.addEventListener('click', () => {
+    if (resultsDiv.style.display === 'none' || !resultsDiv.style.display) {
+        resultsDiv.style.display = 'block';
+        showMoreBtn.textContent = 'Hide Details ▲';
+    } else {
+        resultsDiv.style.display = 'none';
+        showMoreBtn.textContent = 'Show Details ▼';
+    }
+});
+
+function renderDetailedResults(data) {
+    const { assets, sourceCode, headers, metadata, ...info } = data;
+    const links = assets.links || [];
+    const displayAssets = { ...assets };
+    delete displayAssets.links;
+    let html = '';
+    html += createCard('General Info', createGrid(info), true);
+    html += createCard('Metadata', `<strong style="font-family:var(--mono);font-size:0.68rem;color:#555">Page Title:</strong> <code style="font-family:var(--mono);font-size:0.72rem;color:#ccc;background:rgba(255,255,255,0.05);padding:2px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.07)">${escapeHtml(metadata.title || 'N/A')}</code>` + createGrid(metadata.meta), false);
+    html += createCard('Headers', createGrid(headers), false);
+    html += createAssetListCard('Links', links, 'link');
+    for (const [type, list] of Object.entries(displayAssets)) {
+        if (list && list.length) html += createAssetListCard(`Asset — ${capitalize(type)}`, list, 'asset');
+    }
+    html += createCard('Source Code', `<div class="d-flex gap-2 mb-3"><button onclick="copySource()" class="btn btn-secondary glass-btn btn-sm">Copy HTML</button></div><pre><code class="language-html">${escapeHtml(sourceCode)}</code></pre>`, false);
+    resultsDiv.innerHTML = html;
+    document.querySelectorAll('.view-btn').forEach(b => b.addEventListener('click', e => viewAsset(e.target.dataset.url)));
+    document.querySelectorAll('.dl-btn').forEach(b => b.addEventListener('click', e => downloadSingle(e.target.dataset.url)));
+    Prism.highlightAll();
+}
+
+function createCard(title, content, open) {
+    return `<div class="result-card"><details ${open ? 'open' : ''}><summary><strong>${title.toUpperCase()}</strong></summary><div class="card-content">${content}</div></details></div>`;
+}
+
+function createGrid(obj) {
+    let html = '<div class="info-grid">';
+    for (const key in obj) html += `<strong>${escapeHtml(key)}:</strong> <code>${escapeHtml(obj[key])}</code>`;
+    return html + '</div>';
+}
+
+function createAssetListCard(title, items, type) {
+    if (!items.length) return '';
+    const listHtml = items.map(url => `<li class="asset-item">
+        <span class="asset-url" title="${escapeHtml(url)}">${escapeHtml(url)}</span>
+        <div class="btn-group btn-group-xs">
+            ${type === 'asset' ? `<button class="btn btn-outline-primary btn-sm view-btn" data-url="${escapeHtml(url)}">View</button>` : `<a href="${url}" target="_blank" class="btn btn-outline-secondary btn-sm">Visit</a>`}
+            <button class="btn btn-outline-success btn-sm dl-btn" data-url="${escapeHtml(url)}">DL</button>
+        </div>
+    </li>`).join('');
+    return createCard(`${title} (${items.length})`, `<ul class="asset-list">${listHtml}</ul>`, false);
+}
+
+async function viewAsset(url) {
+    assetModal.style.display = 'block';
+    modalTitle.innerHTML = `Preview — ${url.split('/').pop()}`;
+    modalBody.innerHTML = '<div style="color:#333;font-family:var(--mono);font-size:0.74rem;text-align:center;padding:20px">Loading...</div>';
+    const ext = url.split('.').pop().split('?')[0].toLowerCase();
+    const isImg = ['png','jpg','jpeg','gif','svg','webp','ico'].includes(ext);
+    try {
+        if (isImg) {
+            modalBody.innerHTML = `<img src="${url}" style="max-width:100%;max-height:80vh;object-fit:contain;display:block;margin:auto;border-radius:10px" />`;
+        } else {
+            const res = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
+            const txt = await res.text();
+            let lang = 'html';
+            if (ext==='css') lang='css'; else if (ext==='js') lang='javascript'; else if (ext==='json') lang='json';
+            modalBody.innerHTML = `<pre><code class="language-${lang}">${escapeHtml(txt)}</code></pre>`;
+            Prism.highlightAllUnder(modalBody);
+        }
+    } catch { modalBody.innerHTML = `<div class="alert alert-danger"><strong>Error:</strong> Could not load asset.</div>`; }
+}
+
+viewJsonBtn.addEventListener('click', () => {
+    if (!currentData) return;
+    jsonOutput.textContent = JSON.stringify(currentData, null, 2);
+    Prism.highlightElement(jsonOutput);
+    jsonModal.style.display = 'block';
+});
+
+async function downloadSingle(url) {
+    try {
+        const res = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = url.split('/').pop().split('?')[0] || 'download';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    } catch { alert('Download failed'); }
+}
+
+downloadZipBtn.addEventListener('click', async () => {
+    if (!currentData) return;
+    whatsappPopup.style.display = 'block';
+    const orig = downloadZipBtn.textContent;
+    const zip = new JSZip();
+    const urls = Object.values(currentData.assets).flat().filter(u => u.startsWith('http'));
+    downloadZipBtn.disabled = true;
+    zip.file('index.html', currentData.sourceCode);
+    let done = 0;
+    downloadZipBtn.textContent = `Processing ${done}/${urls.length}...`;
+    await Promise.all(urls.map(async url => {
+        try {
+            const res = await fetch(`${WORKER_URL}?url=${encodeURIComponent(url)}`);
+            if (!res.ok) throw new Error();
+            const blob = await res.blob();
+            let pn = new URL(url).pathname.substring(1);
+            if (!pn || pn.endsWith('/')) pn += `assets/asset_${Math.random().toString(36).substring(7)}`;
+            zip.file(pn.replace(/^[./]+/, ''), blob);
+        } catch (e) { console.error(`Failed: ${url}`, e); }
+        downloadZipBtn.textContent = `Processing ${++done}/${urls.length}...`;
+    }));
+    downloadZipBtn.textContent = 'Generating ZIP...';
+    const content = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(content);
+    a.download = 'web_assets.zip'; a.click();
+    downloadZipBtn.textContent = orig;
+    downloadZipBtn.disabled = false;
+});
+
+function copySource() {
+    navigator.clipboard.writeText(currentData.sourceCode).then(() => alert('HTML Copied!')).catch(console.error);
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    if (typeof text !== 'string') { try { text = JSON.stringify(text, null, 2); } catch { text = String(text); } }
+    return text.toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+}
+
+function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+/* ═══════════ THEME TOGGLE ═══════════ */
+const themeBtn = document.getElementById('theme-toggle');
+const savedTheme = localStorage.getItem('theme');
+if (savedTheme === 'light') {
+    document.body.classList.add('light-mode');
+    themeBtn.textContent = '☀️';
+}
+themeBtn.addEventListener('click', () => {
+    document.body.classList.toggle('light-mode');
+    const isLight = document.body.classList.contains('light-mode');
+    themeBtn.textContent = isLight ? '☀️' : '🌙';
+    localStorage.setItem('theme', isLight ? 'light' : 'dark');
+});
+
+document.querySelector('#asset-modal .close-modal').onclick = () => assetModal.style.display = 'none';
+window.onclick = e => {
+    if (e.target == assetModal) assetModal.style.display = 'none';
+    if (e.target == jsonModal) jsonModal.style.display = 'none';
+    if (e.target == whatsappPopup) whatsappPopup.style.display = 'none';
+};
+</script>
+</body>
+</html>
